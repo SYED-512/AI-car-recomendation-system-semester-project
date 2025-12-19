@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Car Recommendation System</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header>
+            <h1>🚗 AI-Based Car Recommendation System</h1>
+            <p>Powered by Machine Learning | KMeans Clustering & Decision Trees</p>
+        </header>
+
+        <!-- Input Section -->
+        <section class="input-section">
+            <h2>🎯 Your Preferences</h2>
+            
+            <div class="form-grid">
+                <!-- Dropdowns -->
+                <div class="form-group">
+                    <label for="fuelType">Fuel Type</label>
+                    <select id="fuelType">
+                        <option value="">Any</option>
+                        <option value="regular unleaded">Regular Unleaded</option>
+                        <option value="premium unleaded (required)">Premium Unleaded</option>
+                        <option value="flex-fuel (unleaded/E85)">Flex-Fuel</option>
+                        <option value="diesel">Diesel</option>
+                        <option value="electric">Electric</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="transmission">Transmission</label>
+                    <select id="transmission">
+                        <option value="">Any</option>
+                        <option value="AUTOMATIC">Automatic</option>
+                        <option value="MANUAL">Manual</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="vehicleSize">Vehicle Size</label>
+                    <select id="vehicleSize">
+                        <option value="">Any</option>
+                        <option value="Compact">Compact</option>
+                        <option value="Midsize">Midsize</option>
+                        <option value="Large">Large</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Price Range Section -->
+            <h3>💰 Budget Range</h3>
+            <div class="price-section">
+                <div class="price-inputs">
+                    <div class="price-input-group">
+                        <label for="minPrice">Minimum Price ($)</label>
+                        <input type="number" id="minPrice" placeholder="0" min="0" step="1000" value="0">
+                    </div>
+                    <span class="price-separator">to</span>
+                    <div class="price-input-group">
+                        <label for="maxPrice">Maximum Price ($)</label>
+                        <input type="number" id="maxPrice" placeholder="100000" min="0" step="1000" value="100000">
+                    </div>
+                </div>
+                <div class="price-range-display">
+                    <span id="priceRangeDisplay">Budget: $0 - $100,000</span>
+                </div>
+                <div class="price-presets">
+                    <button class="preset-btn" data-min="0" data-max="25000">Budget ($0-$25k)</button>
+                    <button class="preset-btn" data-min="25000" data-max="45000">Mid-Range ($25k-$45k)</button>
+                    <button class="preset-btn" data-min="45000" data-max="75000">Premium ($45k-$75k)</button>
+                    <button class="preset-btn" data-min="75000" data-max="200000">Luxury ($75k+)</button>
+                </div>
+            </div>
+
+            <!-- Sliders -->
+            <h3>Importance Factors (0 = Not Important, 100 = Very Important)</h3>
+            <div class="slider-grid">
+                <div class="slider-group">
+                    <label for="speedSlider">⚡ Speed/Performance: <span id="speedValue">50</span></label>
+                    <input type="range" id="speedSlider" min="0" max="100" value="50">
+                </div>
+
+                <div class="slider-group">
+                    <label for="safetySlider">🛡️ Safety: <span id="safetyValue">50</span></label>
+                    <input type="range" id="safetySlider" min="0" max="100" value="50">
+                </div>
+
+                <div class="slider-group">
+                    <label for="fuelSlider">⛽ Fuel Efficiency: <span id="fuelValue">50</span></label>
+                    <input type="range" id="fuelSlider" min="0" max="100" value="50">
+                </div>
+
+                <div class="slider-group">
+                    <label for="comfortSlider">🪑 Comfort: <span id="comfortValue">50</span></label>
+                    <input type="range" id="comfortSlider" min="0" max="100" value="50">
+                </div>
+
+                <div class="slider-group">
+                    <label for="priceSlider">💵 Price/Value Importance: <span id="priceValue">50</span></label>
+                    <input type="range" id="priceSlider" min="0" max="100" value="50">
+                </div>
+            </div>
+
+            <button id="recommendBtn" class="recommend-btn">🔍 Find My Perfect Car</button>
+        </section>
+
+        <!-- Results Section -->
+        <section id="resultsSection" class="results-section" style="display: none;">
+            <h2>✨ Top Recommendations for You</h2>
+            <div id="resultsInfo" class="results-info"></div>
+            <div id="carCards" class="car-cards"></div>
+
+            <!-- Charts -->
+            <div class="charts-container">
+                <div class="chart-box">
+                    <h3>Score Comparison</h3>
+                    <canvas id="barChart"></canvas>
+                </div>
+                <div class="chart-box">
+                    <h3>Best Car Analysis</h3>
+                    <canvas id="radarChart"></canvas>
+                </div>
+            </div>
+        </section>
+
+        <!-- Loading Spinner -->
+        <div id="loadingSpinner" class="spinner" style="display: none;">
+            <div class="loader"></div>
+            <p>Analyzing thousands of cars...</p>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
