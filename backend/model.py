@@ -2,20 +2,33 @@ import pandas as pd
 import numpy as np
 from sklearn.cluster import KMeans
 from sklearn.tree import DecisionTreeClassifier
+from sklearn.linear_model import LinearRegression
 from sklearn.model_selection import train_test_split
-from sklearn.metrics import silhouette_score, accuracy_score
+from sklearn.metrics import (
+    silhouette_score, 
+    accuracy_score,
+    r2_score,
+    mean_absolute_error,
+    mean_squared_error
+)
 from sklearn.preprocessing import MinMaxScaler
 import joblib
+
 class CarMLModels:
     """
-    Contains KMeans Clustering and Decision Tree Classification
-    Both models are chosen for interpretability and viva-friendliness
+    Enhanced ML Models with 3 algorithms:
+    1. KMeans Clustering (Unsupervised) - Groups similar cars
+    2. Decision Tree Classification (Supervised) - Predicts usage type
+    3. Linear Regression (Supervised) - Predicts car price
     """
     
     def __init__(self, df):
         self.df = df
         self.kmeans_model = None
         self.dt_classifier = None
+        self.lr_model = None
+        self.lr_scaler = None
+        self.lr_metrics = {}
         self.cluster_labels = {
             0: 'City Cars',
             1: 'Sports Cars',
@@ -26,7 +39,7 @@ class CarMLModels:
     def train_kmeans_clustering(self, n_clusters=4):
         """
         KMeans Clustering - Unsupervised Learning
-        Features Used: Performance, Comfort, Efficiency, MSRP
+        Groups vehicles into 4 categories based on features
         """
         features = self.df[['Performance_Score', 'Comfort_Score', 'Efficiency_Score', 'MSRP']].copy()
         
@@ -82,7 +95,7 @@ class CarMLModels:
     def train_decision_tree_classifier(self):
         """
         Decision Tree Classifier - Supervised Learning
-        Target: Usage Type (City, Sports, Family, Mixed)
+        Predicts usage type: Sports, City, Family, or Mixed
         """
         # Create target labels
         self.df['Usage_Type'] = self._create_usage_labels()
@@ -115,6 +128,129 @@ class CarMLModels:
         
         return self.dt_classifier
     
+    def train_linear_regression(self):
+        """
+        Linear Regression - Supervised Learning
+        Predicts car price based on features
+        """
+        print("\n🔵 Training Linear Regression for Price Prediction...")
+        
+        # Select features for price prediction
+        feature_cols = [
+            'Performance_Score',
+            'Comfort_Score', 
+            'Efficiency_Score',
+            'Engine HP',
+            'Engine Cylinders',
+            'Number of Doors',
+            'highway MPG',
+            'city mpg',
+            'Year'
+        ]
+        
+        # Remove rows with missing values
+        df_clean = self.df[feature_cols + ['MSRP']].dropna()
+        
+        X = df_clean[feature_cols]
+        y = df_clean['MSRP']
+        
+        # Split into train and test sets
+        X_train, X_test, y_train, y_test = train_test_split(
+            X, y, test_size=0.2, random_state=42
+        )
+        
+        # Scale features
+        self.lr_scaler = MinMaxScaler()
+        X_train_scaled = self.lr_scaler.fit_transform(X_train)
+        X_test_scaled = self.lr_scaler.transform(X_test)
+        
+        # Train Linear Regression
+        self.lr_model = LinearRegression()
+        self.lr_model.fit(X_train_scaled, y_train)
+        
+        # Make predictions on test set
+        y_pred = self.lr_model.predict(X_test_scaled)
+        
+        # Calculate accuracy metrics
+        r2 = r2_score(y_test, y_pred)
+        mae = mean_absolute_error(y_test, y_pred)
+        rmse = np.sqrt(mean_squared_error(y_test, y_pred))
+        mape = np.mean(np.abs((y_test - y_pred) / y_test)) * 100
+        
+        print(f"✓ Linear Regression trained")
+        print(f"  • R² Score: {r2:.3f} (explains {r2*100:.1f}% of price variance)")
+        print(f"  • MAE: ${mae:,.0f} (avg error)")
+        print(f"  • RMSE: ${rmse:,.0f} (root mean squared error)")
+        print(f"  • MAPE: {mape:.2f}% (avg percentage error)")
+        
+        # Store metrics
+        self.lr_metrics = {
+            'r2_score': float(r2),
+            'mae': float(mae),
+            'rmse': float(rmse),
+            'mape': float(mape),
+            'train_size': len(X_train),
+            'test_size': len(X_test)
+        }
+        
+        # Display feature importance
+        self._display_feature_importance(feature_cols)
+        
+        return self.lr_model
+    
+    def _display_feature_importance(self, feature_cols):
+        """Display which features most influence price predictions"""
+        print("\n  📊 Feature Importance (top 5 influencing price):")
+        
+        # Get absolute coefficients
+        coef_df = pd.DataFrame({
+            'Feature': feature_cols,
+            'Coefficient': self.lr_model.coef_,
+            'Abs_Coefficient': np.abs(self.lr_model.coef_)
+        })
+        
+        # Sort by absolute value
+        coef_df = coef_df.sort_values('Abs_Coefficient', ascending=False)
+        
+        for idx, row in coef_df.head(5).iterrows():
+            direction = "↑ increases" if row['Coefficient'] > 0 else "↓ decreases"
+            print(f"     {row['Feature']:20} {direction:12} price (coef: {row['Coefficient']:>10,.0f})")
+    
+    def predict_price(self, car_features):
+        """
+        Predict price for a car given its features
+        
+        Args:
+            car_features: dict or DataFrame with feature values
+        
+        Returns:
+            predicted_price: float
+        """
+        if self.lr_model is None:
+            raise ValueError("Linear Regression model not trained yet!")
+        
+        # Expected features
+        feature_cols = [
+            'Performance_Score', 'Comfort_Score', 'Efficiency_Score',
+            'Engine HP', 'Engine Cylinders', 'Number of Doors',
+            'highway MPG', 'city mpg', 'Year'
+        ]
+        
+        # Convert to DataFrame if dict
+        if isinstance(car_features, dict):
+            car_features = pd.DataFrame([car_features])
+        
+        # Ensure correct column order
+        X = car_features[feature_cols]
+        
+        # Scale features
+        X_scaled = self.lr_scaler.transform(X)
+        
+        # Predict
+        predicted_price = self.lr_model.predict(X_scaled)[0]
+        
+        return predicted_price
+    
     def _create_usage_labels(self):
         """Create ground truth labels for classification training"""
         labels = []
@@ -140,7 +276,7 @@ class CarMLModels:
     def predict_usage_type(self, car_features):
         """Predict usage type for a single car"""
         prediction = self.dt_classifier.predict([car_features])
-        return prediction[0]  # Return as string
+        return prediction[0]
     
     def get_cluster_info(self):
         """Return cluster statistics for API"""
@@ -158,8 +294,22 @@ class CarMLModels:
             })
         return cluster_stats
     
+    def get_lr_metrics(self):
+        """Return Linear Regression metrics"""
+        return self.lr_metrics if self.lr_metrics else None
+    
     def save_models(self):
-        """Save trained models to disk"""
+        """Save all trained models to disk"""
         joblib.dump(self.kmeans_model, 'kmeans_model.pkl')
         joblib.dump(self.dt_classifier, 'dt_classifier.pkl')
-        print("✓ Models saved successfully")
+        joblib.dump(self.lr_model, 'lr_model.pkl')
+        joblib.dump(self.lr_scaler, 'lr_scaler.pkl')
+        print("✓ All models saved successfully (KMeans, Decision Tree, Linear Regression)")
+    
+    def load_models(self):
+        """Load all trained models from disk"""
+        self.kmeans_model = joblib.load('kmeans_model.pkl')
+        self.dt_classifier = joblib.load('dt_classifier.pkl')
+        self.lr_model = joblib.load('lr_model.pkl')
+        self.lr_scaler = joblib.load('lr_scaler.pkl')
+        print("✓ All models loaded successfully")

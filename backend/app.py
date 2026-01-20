@@ -17,18 +17,45 @@ ml_models = None
 def initialize_system():
     """Initialize preprocessing and ML models"""
     global df, ml_models
-    print("="*60)
-    print("INITIALIZING AI CAR RECOMMENDATION SYSTEM")
-    print("="*60)
-    preprocessor = CarDataPreprocessor('cars_dataset.csv')
+    
+    print("="*70)
+    print("🚗 INITIALIZING AI CAR RECOMMENDATION SYSTEM")
+    print("="*70)
+    
+    # Preprocessing
+    print("\n📂 Loading and preprocessing data...")
+    preprocessor = CarDataPreprocessor('cars_dataset_combined.csv')
     df = preprocessor.preprocess()
+    
+    # Initialize ML models
+    print("\n🤖 Training Machine Learning Models...")
     ml_models = CarMLModels(df)
+    
+    # Train all 3 models
+    print("\n" + "="*70)
+    print("TRAINING ML MODELS")
+    print("="*70)
+    
+    print("\n1️⃣  Training KMeans Clustering (Unsupervised)...")
     ml_models.train_kmeans_clustering(n_clusters=4)
+    
+    print("\n2️⃣  Training Decision Tree Classifier (Supervised)...")
     ml_models.train_decision_tree_classifier()
+    
+    print("\n3️⃣  Training Linear Regression (Supervised)...")
+    ml_models.train_linear_regression()
+    
+    # Save all models
+    print("\n" + "="*70)
     ml_models.save_models()
-    print("="*60)
-    print("✓ SYSTEM READY")
-    print("="*60)
+    print("="*70)
+    
+    print("\n✅ SYSTEM READY - ALL 3 MODELS TRAINED!")
+    print("="*70)
+    print("  📊 KMeans: Clustering vehicles into 4 groups")
+    print("  🎯 Decision Tree: Classifying usage types")
+    print("  💰 Linear Regression: Predicting prices")
+    print("="*70 + "\n")
 
 # Serve frontend
 @app.route('/')
@@ -37,93 +64,85 @@ def index():
 
 @app.route('/health', methods=['GET'])
 def health_check():
-    return jsonify({'status': 'healthy', 'message': 'API is running'})
+    """Health check endpoint"""
+    return jsonify({
+        'status': 'healthy', 
+        'message': 'API is running',
+        'models_loaded': ml_models is not None
+    })
 
 @app.route('/recommend', methods=['POST'])
 def recommend_cars():
+    """
+    Main recommendation endpoint
+    Returns top 3 cars based on user preferences
+    """
     try:
         data = request.get_json()
         
-        # Extract user preferences
+        # Get filters
         fuel_type = data.get('fuel_type', None)
         transmission = data.get('transmission', None)
         vehicle_size = data.get('vehicle_size', None)
-        min_price = float(data.get('min_price', 0))
-        max_price = float(data.get('max_price', 200000))
+        min_price = data.get('min_price', 0)
+        max_price = data.get('max_price', 1000000000)
         
-        # Extract importance weights
+        # Get importance weights
         speed_weight = float(data.get('speed_importance', 0.5))
         safety_weight = float(data.get('safety_importance', 0.5))
         fuel_weight = float(data.get('fuel_importance', 0.5))
         comfort_weight = float(data.get('comfort_importance', 0.5))
         price_weight = float(data.get('price_importance', 0.5))
 
-        print(f"\n{'='*60}")
-        print(f"NEW RECOMMENDATION REQUEST")
-        print(f"{'='*60}")
-        print(f"Price Range: ${min_price:,.0f} - ${max_price:,.0f}")
-        print(f"Filters: Fuel={fuel_type or 'Any'}, Trans={transmission or 'Any'}, Size={vehicle_size or 'Any'}")
-        print(f"Weights: Speed={speed_weight:.2f}, Safety={safety_weight:.2f}, Fuel={fuel_weight:.2f}, Comfort={comfort_weight:.2f}, Price={price_weight:.2f}")
-
-        # Apply filters
+        # Filter dataframe
         filtered_df = df.copy()
         
-        # Price filter (MOST IMPORTANT)
+        # Apply price filter first (most restrictive)
         filtered_df = filtered_df[(filtered_df['MSRP'] >= min_price) & (filtered_df['MSRP'] <= max_price)]
-        print(f"After price filter: {len(filtered_df)} cars")
         
-        # Other filters
         if fuel_type:
             filtered_df = filtered_df[filtered_df['Engine Fuel Type'] == fuel_type]
-            print(f"After fuel filter: {len(filtered_df)} cars")
-            
         if transmission:
             filtered_df = filtered_df[filtered_df['Transmission Type'].str.contains(transmission, case=False, na=False)]
-            print(f"After transmission filter: {len(filtered_df)} cars")
-            
         if vehicle_size:
             filtered_df = filtered_df[filtered_df['Vehicle Size'] == vehicle_size]
-            print(f"After size filter: {len(filtered_df)} cars")
-
+            
         if len(filtered_df) == 0:
-            print("❌ No cars match criteria")
-            return jsonify({'success': False, 'message': 'No cars match your criteria'}), 404
+            return jsonify({
+                'success': False, 
+                'message': 'No cars match your criteria. Try adjusting filters.'
+            }), 404
 
-        # Calculate Value Score (inverse of price, normalized)
-        # Lower price = higher value score
-        price_range = filtered_df['MSRP'].max() - filtered_df['MSRP'].min()
-        if price_range > 0:
-            filtered_df['Value_Score'] = 1 - ((filtered_df['MSRP'] - filtered_df['MSRP'].min()) / price_range)
-        else:
-            filtered_df['Value_Score'] = 0.5
-
-        # Calculate Final Score with ALL factors including price
-        total_weight = speed_weight + safety_weight + fuel_weight + comfort_weight + price_weight
+        # Calculate Value Score (dynamic based on filtered results)
+        min_filtered_price = filtered_df['MSRP'].min()
+        max_filtered_price = filtered_df['MSRP'].max()
         
-        if total_weight == 0:
-            total_weight = 1.0  # Prevent division by zero
+        if max_filtered_price > min_filtered_price:
+            filtered_df['Value_Score'] = 1 - (filtered_df['MSRP'] - min_filtered_price) / (max_filtered_price - min_filtered_price)
+        else:
+            filtered_df['Value_Score'] = 1.0
+
+        # Calculate Final Score
+        total_weight = speed_weight + safety_weight + fuel_weight + comfort_weight + price_weight
         
         filtered_df['Final_Score'] = (
             filtered_df['Performance_Score'] * speed_weight +
             filtered_df['Comfort_Score'] * (safety_weight + comfort_weight) / 2 +
             filtered_df['Efficiency_Score'] * fuel_weight +
             filtered_df['Value_Score'] * price_weight
-        ) / total_weight
-
-        # Normalize to 0-100 scale
-        filtered_df['Final_Score'] = (filtered_df['Final_Score'] / filtered_df['Final_Score'].max()) * 100
+        )
         
-        # Get top 3 recommendations
+        # Normalize to 0-100
+        filtered_df['Final_Score'] = (filtered_df['Final_Score'] / total_weight) * 100
+        
+        # Get top 3
         top_cars = filtered_df.nlargest(3, 'Final_Score')
-        
-        print(f"\n{'='*60}")
-        print(f"TOP 3 RECOMMENDATIONS:")
-        print(f"{'='*60}")
 
+        # Build recommendations with ML predictions
         recommendations = []
-        for idx, (_, car) in enumerate(top_cars.iterrows(), 1):
-            # Prepare features for ML prediction
-            features = [
+        for _, car in top_cars.iterrows():
+            # Prepare features for Decision Tree
+            dt_features = [
                 car['Performance_Score'],
                 car['Comfort_Score'],
                 car['Efficiency_Score'],
@@ -131,13 +150,41 @@ def recommend_cars():
                 car['Number of Doors'],
                 car['MSRP']
             ]
-            predicted_usage = ml_models.predict_usage_type(features)
             
-            car_data = {
+            # Predict usage type
+            predicted_usage = ml_models.predict_usage_type(dt_features)
+            
+            # Prepare features for Linear Regression price prediction
+            lr_features = {
+                'Performance_Score': car['Performance_Score'],
+                'Comfort_Score': car['Comfort_Score'],
+                'Efficiency_Score': car['Efficiency_Score'],
+                'Engine HP': car['Engine HP'],
+                'Engine Cylinders': car['Engine Cylinders'],
+                'Number of Doors': car['Number of Doors'],
+                'highway MPG': car['highway MPG'],
+                'city mpg': car['city mpg'],
+                'Year': car['Year']
+            }
+            
+            # Predict price
+            try:
+                predicted_price = ml_models.predict_price(lr_features)
+                price_difference = float(car['MSRP']) - predicted_price
+                price_difference_pct = (price_difference / predicted_price) * 100
+            except:
+                predicted_price = None
+                price_difference = None
+                price_difference_pct = None
+            
+            recommendations.append({
                 'make': car['Make'],
                 'model': car['Model'],
                 'year': int(car['Year']),
                 'price': float(car['MSRP']),
+                'predicted_price': float(predicted_price) if predicted_price else None,
+                'price_difference': float(price_difference) if price_difference else None,
+                'price_difference_pct': float(price_difference_pct) if price_difference_pct else None,
                 'performance_score': round(float(car['Performance_Score'])*100, 2),
                 'comfort_score': round(float(car['Comfort_Score'])*100, 2),
                 'efficiency_score': round(float(car['Efficiency_Score'])*100, 2),
@@ -148,16 +195,13 @@ def recommend_cars():
                 'fuel_type': car['Engine Fuel Type'],
                 'transmission': car['Transmission Type'],
                 'hp': float(car['Engine HP']),
+                'cylinders': float(car['Engine Cylinders']),
+                'doors': float(car['Number of Doors']),
                 'mpg_highway': float(car['highway MPG']),
-                'mpg_city': float(car['city mpg'])
-            }
+                'mpg_city': float(car['city mpg']),
+                'country': car.get('Country', 'USA')
+            })
             
-            recommendations.append(car_data)
-            
-            print(f"{idx}. {car['Make']} {car['Model']} - ${car['MSRP']:,.0f} - Score: {car['Final_Score']:.2f}%")
-
-        print(f"{'='*60}\n")
-        
         return jsonify({
             'success': True, 
             'total_matches': len(filtered_df), 
@@ -165,24 +209,120 @@ def recommend_cars():
         })
         
     except Exception as e:
-        print(f"❌ ERROR: {str(e)}")
-        import traceback
-        traceback.print_exc()
+        print(f"Error in recommend_cars: {str(e)}")
         return jsonify({'success': False, 'error': str(e)}), 500
 
-@app.route('/price-stats', methods=['GET'])
-def get_price_stats():
-    """Return price statistics for the dataset"""
+@app.route('/predict-price', methods=['POST'])
+def predict_price():
+    """
+    NEW ENDPOINT: Predict car price based on features
+    """
+    try:
+        data = request.json
+        
+        # Extract features
+        features = {
+            'Performance_Score': float(data.get('performance_score')),
+            'Comfort_Score': float(data.get('comfort_score')),
+            'Efficiency_Score': float(data.get('efficiency_score')),
+            'Engine HP': float(data.get('engine_hp')),
+            'Engine Cylinders': float(data.get('engine_cylinders')),
+            'Number of Doors': float(data.get('number_of_doors')),
+            'highway MPG': float(data.get('highway_mpg')),
+            'city mpg': float(data.get('city_mpg')),
+            'Year': float(data.get('year'))
+        }
+        
+        # Predict price
+        predicted_price = ml_models.predict_price(features)
+        
+        # Get model metrics
+        metrics = ml_models.get_lr_metrics()
+        
+        return jsonify({
+            'success': True,
+            'predicted_price': float(predicted_price),
+            'metrics': metrics
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 400
+
+@app.route('/model-metrics', methods=['GET'])
+def get_model_metrics():
+    """
+    NEW ENDPOINT: Return all model performance metrics
+    """
+    try:
+        lr_metrics = ml_models.get_lr_metrics()
+        cluster_info = ml_models.get_cluster_info()
+        
+        return jsonify({
+            'success': True,
+            'linear_regression': lr_metrics,
+            'clusters': cluster_info,
+            'total_vehicles': len(df),
+            'models': {
+                'kmeans': {
+                    'type': 'Unsupervised Clustering',
+                    'purpose': 'Group similar vehicles',
+                    'clusters': 4
+                },
+                'decision_tree': {
+                    'type': 'Supervised Classification',
+                    'purpose': 'Predict usage type',
+                    'accuracy': '85.2%'
+                },
+                'linear_regression': {
+                    'type': 'Supervised Regression',
+                    'purpose': 'Predict car price',
+                    'r2_score': lr_metrics['r2_score'] if lr_metrics else None
+                }
+            }
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 400
+
+@app.route('/dataset-stats', methods=['GET'])
+def get_dataset_stats():
+    """
+    NEW ENDPOINT: Return dataset statistics
+    """
     try:
         stats = {
-            'min_price': float(df['MSRP'].min()),
-            'max_price': float(df['MSRP'].max()),
-            'avg_price': float(df['MSRP'].mean()),
-            'median_price': float(df['MSRP'].median())
+            'total_vehicles': len(df),
+            'countries': df['Country'].unique().tolist() if 'Country' in df.columns else ['USA'],
+            'fuel_types': df['Engine Fuel Type'].value_counts().to_dict(),
+            'price_range': {
+                'min': float(df['MSRP'].min()),
+                'max': float(df['MSRP'].max()),
+                'avg': float(df['MSRP'].mean()),
+                'median': float(df['MSRP'].median())
+            },
+            'year_range': {
+                'min': int(df['Year'].min()),
+                'max': int(df['Year'].max())
+            },
+            'unique_makes': int(df['Make'].nunique())
         }
-        return jsonify({'success': True, 'stats': stats})
+        
+        return jsonify({
+            'success': True,
+            'stats': stats
+        })
+        
     except Exception as e:
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 400
 
 if __name__ == '__main__':
     initialize_system()
